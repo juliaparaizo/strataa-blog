@@ -1,0 +1,168 @@
+name: Auto-Publish STRATA Blog Post
+
+on:
+  # Run every other day at 09:00 UTC
+  schedule:
+    - cron: '0 9 */2 * *'
+  
+  # Allow manual trigger from GitHub Actions tab
+  workflow_dispatch:
+    inputs:
+      force_publish:
+        description: 'Force publish even if no drafts found'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  publish-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+        
+      - name: 📦 Setup Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+          cache: 'npm'
+          
+      - name: 🔧 Install dependencies
+        run: npm ci
+        
+      - name: ✅ Validate environment
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_DATABASE_ID: ${{ secrets.NOTION_DATABASE_ID }}
+        run: |
+          echo "🔍 Checking required environment variables..."
+          if [ -z "$NOTION_TOKEN" ]; then
+            echo "❌ NOTION_TOKEN secret is not set"
+            exit 1
+          fi
+          if [ -z "$NOTION_DATABASE_ID" ]; then
+            echo "❌ NOTION_DATABASE_ID secret is not set"
+            exit 1
+          fi
+          echo "✅ All required secrets are configured"
+          
+      - name: 📝 Publish next blog post from Notion
+        id: publish
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_DATABASE_ID: ${{ secrets.NOTION_DATABASE_ID }}
+        run: |
+          echo "🚀 Running STRATA blog publishing script..."
+          npm run publish:next > publish_output.log 2>&1
+          
+          # Capture exit code
+          publish_exit_code=$?
+          
+          # Display output
+          cat publish_output.log
+          
+          # Check if a post was actually published
+          if grep -q "Post published successfully" publish_output.log; then
+            echo "post_published=true" >> $GITHUB_OUTPUT
+            echo "✅ Post was successfully published"
+          else
+            echo "post_published=false" >> $GITHUB_OUTPUT
+            echo "📭 No post was published (likely no drafts available)"
+          fi
+          
+          # Exit with the original exit code
+          exit $publish_exit_code
+          
+      - name: 🏗️ Build site with new content
+        if: steps.publish.outputs.post_published == 'true'
+        run: |
+          echo "🔨 Building site to include newly published content..."
+          npm run build
+          echo "✅ Site build completed successfully"
+          
+      - name: 📤 Create deployment artifact
+        if: steps.publish.outputs.post_published == 'true'
+        run: |
+          echo "📦 Creating deployment artifact..."
+          # Create a simple deployment trigger file
+          echo "$(date -u)" > deployment_trigger.txt
+          echo "New STRATA blog post published at $(date -u)" >> deployment_trigger.txt
+        
+      - name: 🚀 Trigger Vercel deployment
+        if: steps.publish.outputs.post_published == 'true'
+        env:
+          VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          if [ ! -z "$VERCEL_DEPLOY_HOOK" ]; then
+            echo "🚀 Triggering Vercel deployment..."
+            response=$(curl -s -w "%{http_code}" -X POST "$VERCEL_DEPLOY_HOOK")
+            http_code="${response: -3}"
+            if [ "$http_code" -eq 200 ] || [ "$http_code" -eq 201 ]; then
+              echo "✅ Vercel deployment triggered successfully (HTTP $http_code)"
+            else
+              echo "⚠️  Vercel deployment hook returned HTTP $http_code"
+            fi
+          else
+            echo "⚠️  VERCEL_DEPLOY_HOOK not set, skipping Vercel deployment"
+          fi
+          
+      - name: 🚀 Trigger Netlify deployment
+        if: steps.publish.outputs.post_published == 'true'
+        env:
+          NETLIFY_BUILD_HOOK: ${{ secrets.NETLIFY_BUILD_HOOK }}
+        run: |
+          if [ ! -z "$NETLIFY_BUILD_HOOK" ]; then
+            echo "🚀 Triggering Netlify deployment..."
+            response=$(curl -s -w "%{http_code}" -X POST -H "Content-Type: application/json" -d '{}' "$NETLIFY_BUILD_HOOK")
+            http_code="${response: -3}"
+            if [ "$http_code" -eq 200 ] || [ "$http_code" -eq 201 ]; then
+              echo "✅ Netlify deployment triggered successfully (HTTP $http_code)"
+            else
+              echo "⚠️  Netlify deployment hook returned HTTP $http_code"
+            fi
+          else
+            echo "⚠️  NETLIFY_BUILD_HOOK not set, skipping Netlify deployment"
+          fi
+          
+      - name: 📊 Summary
+        if: always()
+        run: |
+          echo "📋 STRATA Blog Publishing Summary:"
+          echo "=================================="
+          if [ "${{ steps.publish.outputs.post_published }}" = "true" ]; then
+            echo "✅ Status: New post published successfully"
+            echo "🏗️  Build: Site rebuilt with new content"
+            echo "🚀 Deploy: Deployment hooks triggered"
+          else
+            echo "📭 Status: No posts published (no drafts available)"
+            echo "ℹ️  Info: This is normal when all posts are already published"
+          fi
+          echo "⏰ Next run: $(date -d '+2 days' -u '+%Y-%m-%d %H:%M UTC')"
+          
+      - name: 📱 Send Slack notification
+        if: steps.publish.outputs.post_published == 'true'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          if [ ! -z "$SLACK_WEBHOOK_URL" ]; then
+            echo "📢 Sending Slack notification..."
+            curl -X POST -H 'Content-type: application/json' \
+              --data '{
+                "text":"🎉 STRATA Blog Update",
+                "blocks":[
+                  {
+                    "type":"section",
+                    "text":{
+                      "type":"mrkdwn",
+                      "text":"*🎉 New STRATA blog post published!*\n\n📅 Published: $(date -u)\n🚀 Deployment: Triggered\n⏰ Next publish: $(date -d \"+2 days\" -u \"+%Y-%m-%d\")"
+                    }
+                  }
+                ]
+              }' \
+              "$SLACK_WEBHOOK_URL"
+            echo "✅ Slack notification sent"
+          else
+            echo "ℹ️  SLACK_WEBHOOK_URL not configured, skipping notification"
+          fi

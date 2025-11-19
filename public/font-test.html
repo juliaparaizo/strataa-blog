@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <link rel="stylesheet" href="https://use.typekit.net/zwf4jry.css">
+    <style>
+        body { margin: 40px; font-size: 16px; }
+        .test { margin: 20px 0; padding: 10px; border: 1px solid #ccc; }
+    </style>
+</head>
+<body>
+    <h1>Adobe Font Test Page</h1>
+    
+    <div class="test">
+        <h3>Test Font Names:</h3>
+        <p style="font-family: 'futura-100';">futura-100: The quick brown fox jumps over the lazy dog.</p>
+        <p style="font-family: 'futura-100'; font-weight: 700; text-transform: uppercase;">futura-100 BOLD UPPERCASE: The quick brown fox jumps over the lazy dog.</p>
+        <p style="font-family: 'adobe-clean';">adobe-clean: The quick brown fox jumps over the lazy dog.</p>
+        <p style="font-family: 'proxima-nova';">proxima-nova: The quick brown fox jumps over the lazy dog.</p>
+        <p style="font-family: 'minion-pro';">minion-pro: The quick brown fox jumps over the lazy dog.</p>
+        <p style="font-family: 'source-sans-pro';">source-sans-pro: The quick brown fox jumps over the lazy dog.</p>
+    </div>
+
+    <script>
+        // Log all available fonts
+        console.log('Available fonts from Typekit:');
+        
+        // Check which fonts are loaded
+        const testFonts = ['adobe-clean', 'proxima-nova', 'minion-pro', 'futura-pt', 'source-sans-pro', 'aktiv-grotesk'];
+        
+        testFonts.forEach(font => {
+            const testElement = document.createElement('span');
+            testElement.style.fontFamily = font;
+            testElement.textContent = 'Test';
+            document.body.appendChild(testElement);
+            
+            const computedFont = getComputedStyle(testElement).fontFamily;
+            console.log(`${font}: ${computedFont}`);
+            
+            document.body.removeChild(testElement);
+        });
+    </script>
+</body>
+</html>
